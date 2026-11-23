@@ -465,7 +465,8 @@ label.f input {
       const idx = mine.length; // índice de la serie que toca
       const prev = lastSession(cur.name, date);
       const ref = prev ? (prev[idx] || prev[prev.length - 1]) : null;
-      const kg = mine.length ? mine[mine.length - 1].kg : ref ? ref.kg : '';
+      // Peso: la última serie de hoy; si es la primera, el peso más alto de la sesión anterior.
+      const kg = mine.length ? mine[mine.length - 1].kg : prev ? Math.max(...prev.map(s => s.kg)) : '';
       const reps = ref ? ref.reps : '';
       const range = cur.min && cur.max && cur.min !== cur.max ? `${cur.min}–${cur.max} reps` : cur.max || cur.min ? `${cur.max || cur.min} reps` : '';
       const lastTxt = prev ? 'Última vez: ' + prev.map(s => setTxt(s)).join(' · ') : '';
