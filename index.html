@@ -106,6 +106,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 }
 .chip:hover { border-color: var(--muted); }
 .chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.chip .cnt { font-size: 11.5px; opacity: .65; font-variant-numeric: tabular-nums; }
 .scroll-x { overflow-x: auto; flex-wrap: nowrap; margin: 0 -20px; padding: 0 20px 2px; scrollbar-width: none; }
 .scroll-x::-webkit-scrollbar { display: none; }
 .link { font-size: 13px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
@@ -231,6 +232,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 14px; }
 table.hist th { text-align: left; font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 500; padding: 0 8px 8px 0; }
 table.hist td { padding: 9px 8px 9px 0; border-top: 1px solid var(--line-soft); vertical-align: top; font-variant-numeric: tabular-nums; }
 table.hist td:first-child { white-space: nowrap; color: var(--muted); }
+table.hist .rt { font-size: 12px; opacity: .8; }
 
 /* ---------- Dialogs ---------- */
 dialog {
@@ -393,17 +395,18 @@ label.f input {
   const touchPlan = () => { state.plan.u = now(); saveLocal(); Sync.schedule(); };
 
   const liveSets = () => state.sets.filter(s => !s.deleted);
+  const routineOf = s => s.rname || (state.plan.days[s.day] && state.plan.days[s.day].name) || dayLabel(s.day);
   const hasPlan = () => Object.values(state.plan.days).some(d => d.ex.length);
 
   let view = 'today';
   try { view = localStorage.getItem(VIEW_KEY) || 'today'; } catch (e) {}
   if (!['today', 'stats', 'plan'].includes(view)) view = 'today';
   if (!hasPlan()) view = 'plan';
-  let focusEx = null, statSel = '', showPicker = false;
+  let focusEx = null, statSel = '';
 
   const main = $('#main');
   function setView(v) {
-    view = v; focusEx = null; showPicker = false;
+    view = v; focusEx = null;
     try { localStorage.setItem(VIEW_KEY, v); } catch (e) {}
     main.scrollTop = 0;
     render();
@@ -444,12 +447,20 @@ label.f input {
       main.innerHTML = `<div class="wrap"><div class="card empty"><h2>Sin rutina</h2><button class="btn primary" data-go="plan">Armar rutina</button></div></div>`;
       return;
     }
-    const others = DAYS.filter(d => state.plan.days[d.n].ex.length && d.n !== day);
-    const picker = `<div class="chips">${DAYS.filter(d => state.plan.days[d.n].ex.length).map(d =>
-      `<button class="chip" data-pick="${d.n}" aria-pressed="${d.n === day}">${esc(state.plan.days[d.n].name || d.l)}</button>`).join('')}</div>`;
+    // Selector de rutina: por defecto la del día de la semana; se puede elegir cualquier otra.
+    const defDay = new Date().getDay();
+    const todaySets = liveSets().filter(x => x.date === date);
+    const chipFor = (n, label) => {
+      const cnt = todaySets.filter(x => x.day === n).length;
+      return `<button class="chip" data-pick="${n}" aria-pressed="${n === day}">${esc(label)}${cnt ? ` <span class="cnt">${cnt}</span>` : ''}</button>`;
+    };
+    const routines = DAYS.filter(d => state.plan.days[d.n].ex.length);
+    const pickerChips = (state.plan.days[defDay].ex.length ? '' : chipFor(defDay, 'Descanso'))
+      + routines.map(d => chipFor(d.n, state.plan.days[d.n].name || d.l)).join('');
+    const picker = `<div class="chips scroll-x" role="group" aria-label="Rutina de hoy">${pickerChips}</div>`;
 
     if (!r.ex.length) {
-      main.innerHTML = `<div class="wrap"><div class="card empty"><h2>Descanso</h2><span class="muted">Entrenar otra rutina:</span>${picker}</div></div>`;
+      main.innerHTML = `<div class="wrap">${picker}<div class="card empty"><h2>Descanso</h2><span class="muted">Elige una rutina arriba si hoy vas a entrenar.</span></div></div>`;
       return;
     }
 
@@ -500,9 +511,8 @@ label.f input {
         </div></div>`;
     }).join('');
 
-    main.innerHTML = `<div class="wrap">${top}
+    main.innerHTML = `<div class="wrap">${picker}${top}
       <div class="card"><div class="exs">${rows}</div></div>
-      ${others.length ? `<div>${showPicker ? picker : '<button class="link" data-showpick>Cambiar rutina</button>'}</div>` : ''}
     </div>`;
     tickRest();
   }
@@ -554,9 +564,8 @@ label.f input {
       const k = todayKey(), d = +pick.dataset.pick;
       const ex = state.picks.find(x => x.id === k);
       if (ex) { ex.day = d; ex.u = now(); delete ex.deleted; } else state.picks.push({ id: k, day: d, u: now() });
-      focusEx = null; showPicker = false; commit(); return;
+      focusEx = null; commit(); return;
     }
-    if (t.closest('[data-showpick]')) { showPicker = true; render(); return; }
     const f = t.closest('[data-focus]'); if (f) { focusEx = f.dataset.focus; render(); main.scrollTo({ top: 0, behavior: 'smooth' }); return; }
     const sel = t.closest('[data-stat]'); if (sel) { statSel = sel.dataset.stat; render(); if (sel.closest('.exlist')) main.scrollTo({ top: 0 }); return; }
   });
@@ -570,7 +579,7 @@ label.f input {
     if (!(reps > 0)) { $('#inReps').focus(); return; }
     const day = todayDay(), ex = state.plan.days[day].ex.find(x => x.id === exId);
     if (!ex) return;
-    state.sets.push({ id: uid(), date: todayKey(), day, exId, name: ex.name || 'Ejercicio', kg: kg > 0 ? kg : 0, reps, t: now(), u: now() });
+    state.sets.push({ id: uid(), date: todayKey(), day, exId, name: ex.name || 'Ejercicio', rname: state.plan.days[day].name || dayLabel(day), kg: kg > 0 ? kg : 0, reps, t: now(), u: now() });
     const done = setsFor(todayKey(), day).filter(s => s.exId === exId).length;
     if (done >= ex.sets) focusEx = null;
     commit();
@@ -722,14 +731,36 @@ label.f input {
       const ws = weekly(sets.filter(s => norm(s.name) === n.key), 12).filter(w => w.has);
       if (!ws.length) return '';
       const last = ws[ws.length - 1], first = ws[Math.max(0, ws.length - 5)];
-      const ch = ws.length > 1 && first.best ? pct(first.best, last.best) : null;
+      const m = w => w.best || w.maxReps;
+      const ch = ws.length > 1 && m(first) ? pct(m(first), m(last)) : null;
       const vals = ws.map(w => w.best || w.maxReps);
       return `<button class="exli" data-stat="${esc(n.key)}">
         <div class="body"><span class="nm">${esc(n.name)}</span><span class="sub">Mejor serie reciente: ${setTxt(last.bestSet, ' × ')}</span></div>
         ${spark(vals)}
         <span class="chg ${cls(ch)}">${signed(ch, '%')}</span></button>`;
     }).join('');
-    return `${tiles}${volChart}<div class="card"><div class="lbl" style="margin-bottom:6px">Ejercicios · cambio de fuerza, últimas 4 semanas</div><div class="exlist">${list}</div></div>`;
+    // Rutinas: cada sesión se cuenta en la rutina que elegiste ese día, no en el día de la semana.
+    const sess = new Map();
+    sets.forEach(s => {
+      const k = s.date + '|' + norm(routineOf(s));
+      const o = sess.get(k) || { date: s.date, name: routineOf(s), vol: 0, n: 0 };
+      o.vol += s.kg * s.reps; o.n++; sess.set(k, o);
+    });
+    const byR = new Map();
+    [...sess.values()].sort((a, b) => a.date < b.date ? -1 : 1).forEach(o => {
+      const k = norm(o.name); if (!byR.has(k)) byR.set(k, { name: o.name, list: [] }); byR.get(k).list.push(o);
+    });
+    const rrows = [...byR.values()].sort((a, b) => b.list.length - a.list.length).map(r => {
+      const L = r.list, last = L[L.length - 1], prev = L[L.length - 2];
+      const ch = prev && prev.vol && last.vol ? pct(prev.vol, last.vol) : null;
+      const avg = L.reduce((a, o) => a + o.vol, 0) / L.length;
+      return `<div class="exli"><div class="body"><span class="nm">${esc(r.name)}</span>
+        <span class="sub">${L.length} ${L.length === 1 ? 'entreno' : 'entrenos'} · último ${fmtD(parse(last.date), { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '')} · ${n0.format(avg)} kg de volumen promedio</span></div>
+        ${spark(L.filter(o => o.vol > 0).slice(-8).map(o => o.vol))}
+        <span class="chg ${cls(ch)}">${signed(ch, '%')}</span></div>`;
+    }).join('');
+    const rcard = rrows ? `<div class="card"><div class="lbl" style="margin-bottom:6px">Rutinas · volumen de la última sesión vs la anterior</div><div class="exlist">${rrows}</div></div>` : '';
+    return `${tiles}${volChart}${rcard}<div class="card"><div class="lbl" style="margin-bottom:6px">Ejercicios · cambio de fuerza, últimas 4 semanas</div><div class="exlist">${list}</div></div>`;
   }
 
   function statsExercise(n) {
@@ -771,7 +802,7 @@ label.f input {
     const byDate = new Map();
     sets.slice().sort((a, b) => a.t - b.t).forEach(s => { if (!byDate.has(s.date)) byDate.set(s.date, []); byDate.get(s.date).push(s); });
     const hist = [...byDate].sort((a, b) => a[0] < b[0] ? 1 : -1).slice(0, 12).map(([d, ss]) =>
-      `<tr><td>${fmtD(parse(d), { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '')}</td><td>${ss.map(s => setTxt(s)).join('&nbsp;· ')}</td></tr>`).join('');
+      `<tr><td>${fmtD(parse(d), { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '')}<br><span class="rt">${esc(routineOf(ss[0]))}</span></td><td>${ss.map(s => setTxt(s)).join('&nbsp;· ')}</td></tr>`).join('');
     return `${tiles}${charts}<div class="card"><table class="hist"><thead><tr><th>Fecha</th><th>Series (kg × reps)</th></tr></thead><tbody>${hist}</tbody></table></div>`;
   }
 
