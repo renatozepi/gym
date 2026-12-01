@@ -133,6 +133,14 @@ main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .stepper button { width: 46px; font-size: 22px; color: var(--muted); flex: none; }
 .stepper button:hover { color: var(--text); background: var(--line-soft); }
 .stepper > div:focus-within { border-color: var(--muted); }
+.unit-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.stepper > .unit-row { height: auto; border: 0; background: none; overflow: visible; border-radius: 0; }
+.stepper > .lbl { min-height: 26px; display: flex; align-items: center; }
+.stepper > .unit-row { min-height: 26px; }
+.useg { display: flex; padding: 2px; border-radius: 7px; background: var(--line-soft); border: 1px solid var(--line); }
+.useg button { height: 20px; padding: 0 8px; border-radius: 5px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.useg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+#eUnit { height: 24px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); font-size: 12.5px; padding: 0 4px; text-transform: none; }
 .btn.big { height: 52px; font-size: 16px; border-radius: 12px; }
 .rest { text-align: center; font-size: 13.5px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 18px; }
 .exs { display: flex; flex-direction: column; }
@@ -320,7 +328,7 @@ label.f input {
   <form class="sheet" id="setForm" method="dialog">
     <h2 id="setTitle">Serie</h2>
     <div class="row2">
-      <label class="f">Peso (kg)<input id="eKg" inputmode="decimal" autocomplete="off"></label>
+      <label class="f"><span class="unit-row">Peso<select id="eUnit" aria-label="Unidad"><option value="kg">kg</option><option value="lb">lb</option></select></span><input id="eKg" inputmode="decimal" autocomplete="off"></label>
       <label class="f">Reps<input id="eReps" inputmode="numeric" autocomplete="off" required></label>
     </div>
     <div class="actions">
@@ -372,7 +380,19 @@ label.f input {
   const nf = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
   const n0 = new Intl.NumberFormat('es', { maximumFractionDigits: 0 });
   const kgs = v => nf.format(v);
-  const setTxt = (s, sep = '×') => s.kg > 0 ? `${kgs(s.kg)}${sep}${s.reps}` : `${s.reps} reps`;
+  // Unidades: cada serie guarda kg (para estadísticas) y, si se anotó en libras, el valor original.
+  const LB = 0.45359237;
+  let unit = 'kg';
+  try { unit = localStorage.getItem('gym-unit') === 'lb' ? 'lb' : 'kg'; } catch (e) {}
+  const toKg = (v, u) => u === 'lb' ? Math.round(v * LB * 100) / 100 : v;
+  // Peso de una serie expresado en la unidad u (exacto si se anotó en esa unidad).
+  const inUnit = (s, u) => {
+    if (!(s.kg > 0)) return 0;
+    if ((s.unit || 'kg') === u) return s.unit === 'lb' ? s.raw : s.kg;
+    return u === 'lb' ? Math.round(s.kg / LB * 2) / 2 : Math.round(s.kg * 4) / 4;
+  };
+  const setTxt = (s, sep = '×') => s.kg > 0 ? `${kgs(inUnit(s, s.unit || 'kg'))}${s.unit === 'lb' ? ' lb' : ''}${sep}${s.reps}` : `${s.reps} reps`;
+  const stepFor = u => u === 'lb' ? 5 : 2.5;
   const num = s => { const v = parseFloat(String(s).replace(',', '.')); return isFinite(v) ? v : NaN; };
   const norm = s => String(s || '').trim().toLowerCase();
   const stable = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x)
@@ -527,7 +547,8 @@ label.f input {
       const prev = lastSession(cur.name, date);
       const ref = prev ? (prev[idx] || prev[prev.length - 1]) : null;
       // Peso: la última serie de hoy; si es la primera, el peso más alto de la sesión anterior.
-      const kg = mine.length ? mine[mine.length - 1].kg : prev ? Math.max(...prev.map(s => s.kg)) : '';
+      const heaviest = prev ? prev.reduce((a, b) => b.kg > a.kg ? b : a, prev[0]) : null;
+      const kg = mine.length ? inUnit(mine[mine.length - 1], unit) : heaviest ? inUnit(heaviest, unit) : '';
       const reps = ref ? ref.reps : '';
       const range = cur.min && cur.max && cur.min !== cur.max ? `${cur.min}–${cur.max} reps` : cur.max || cur.min ? `${cur.max || cur.min} reps` : '';
       const lastTxt = prev ? 'Última vez: ' + prev.map(s => setTxt(s)).join(' · ') : '';
@@ -539,7 +560,7 @@ label.f input {
         ${range || lastTxt ? `<div class="meta num-t">${[range, lastTxt].filter(Boolean).join(' · ')}</div>` : ''}
         ${up ? '<div class="hint">↑ Llegaste al tope del rango: sube peso</div>' : ''}
         <div class="inputs">
-          <div class="stepper"><span class="lbl">Peso (kg)</span><div><button type="button" data-step="kg" data-d="-2.5" aria-label="Menos peso">−</button><input id="inKg" inputmode="decimal" autocomplete="off" placeholder="0" value="${kg === '' ? '' : kgs(kg)}"><button type="button" data-step="kg" data-d="2.5" aria-label="Más peso">+</button></div></div>
+          <div class="stepper"><div class="unit-row"><span class="lbl">Peso</span><div class="useg" role="group" aria-label="Unidad"><button type="button" data-unit="kg" aria-pressed="${unit === 'kg'}">kg</button><button type="button" data-unit="lb" aria-pressed="${unit === 'lb'}">lb</button></div></div><div><button type="button" data-step="kg" data-d="-1" aria-label="Menos peso">−</button><input id="inKg" inputmode="decimal" autocomplete="off" placeholder="0" value="${kg === '' ? '' : kgs(kg)}"><button type="button" data-step="kg" data-d="1" aria-label="Más peso">+</button></div></div>
           <div class="stepper"><span class="lbl">Reps</span><div><button type="button" data-step="reps" data-d="-1" aria-label="Menos reps">−</button><input id="inReps" inputmode="numeric" autocomplete="off" placeholder="0" value="${reps}"><button type="button" data-step="reps" data-d="1" aria-label="Más reps">+</button></div></div>
         </div>
         <button class="btn primary big" id="doneSet" data-ex="${cur.id}">Serie terminada</button>
@@ -605,9 +626,21 @@ label.f input {
     const step = t.closest('[data-step]');
     if (step) {
       const inp = step.dataset.step === 'kg' ? $('#inKg') : $('#inReps');
-      const d = parseFloat(step.dataset.d);
+      const d = parseFloat(step.dataset.d) * (step.dataset.step === 'kg' ? stepFor(unit) : 1);
       const v = Math.max(0, (num(inp.value) || 0) + d);
       inp.value = step.dataset.step === 'kg' ? kgs(v) : String(Math.round(v));
+      return;
+    }
+    const ub = t.closest('[data-unit]');
+    if (ub) {
+      const nu = ub.dataset.unit;
+      if (nu !== unit) {
+        const inp = $('#inKg'), v = num(inp.value);
+        if (v > 0) inp.value = kgs(nu === 'lb' ? Math.round(v / LB * 2) / 2 : Math.round(v * LB * 4) / 4);
+        unit = nu;
+        try { localStorage.setItem('gym-unit', unit); } catch (er) {}
+        document.querySelectorAll('[data-unit]').forEach(b => b.setAttribute('aria-pressed', b.dataset.unit === unit));
+      }
       return;
     }
     if (t.closest('#doneSet')) { logSet(t.closest('#doneSet').dataset.ex); return; }
@@ -629,11 +662,12 @@ label.f input {
   });
 
   function logSet(exId) {
-    const kg = num($('#inKg').value), reps = Math.round(num($('#inReps').value));
+    const raw = num($('#inKg').value), reps = Math.round(num($('#inReps').value));
     if (!(reps > 0)) { $('#inReps').focus(); return; }
+    const kg = raw > 0 ? toKg(raw, unit) : 0;
     const day = todayDay(), ex = state.plan.days[day].ex.find(x => x.id === exId);
     if (!ex) return;
-    state.sets.push({ id: uid(), date: selDate, day, exId, name: ex.name || 'Ejercicio', rname: state.plan.days[day].name || dayLabel(day), kg: kg > 0 ? kg : 0, reps, t: now(), u: now() });
+    state.sets.push({ id: uid(), date: selDate, day, exId, name: ex.name || 'Ejercicio', rname: state.plan.days[day].name || dayLabel(day), kg, ...(unit === 'lb' && raw > 0 ? { unit: 'lb', raw } : {}), reps, t: now(), u: now() });
     const done = setsFor(selDate, day).filter(s => s.exId === exId).length;
     if (done >= ex.sets) focusEx = null;
     commit();
@@ -645,13 +679,24 @@ label.f input {
     const s = state.sets.find(x => x.id === id && !x.deleted); if (!s) return;
     editing = id;
     $('#setTitle').textContent = s.name;
-    $('#eKg').value = kgs(s.kg); $('#eReps').value = s.reps;
+    const u = s.unit === 'lb' ? 'lb' : 'kg';
+    $('#eUnit').value = u; $('#eUnit').dataset.prev = u;
+    $('#eKg').value = s.kg > 0 ? kgs(inUnit(s, u)) : '0'; $('#eReps').value = s.reps;
     setDlg.showModal();
   }
   $('#setForm').addEventListener('submit', () => {
     const s = state.sets.find(x => x.id === editing && !x.deleted); if (!s) return;
-    const kg = num($('#eKg').value), reps = Math.round(num($('#eReps').value));
-    if (reps > 0) { s.kg = kg > 0 ? kg : 0; s.reps = reps; s.u = now(); commit(); }
+    const raw = num($('#eKg').value), reps = Math.round(num($('#eReps').value)), u = $('#eUnit').value;
+    if (reps > 0) {
+      s.kg = raw > 0 ? toKg(raw, u) : 0;
+      if (u === 'lb' && raw > 0) { s.unit = 'lb'; s.raw = raw; } else { delete s.unit; delete s.raw; }
+      s.reps = reps; s.u = now(); commit();
+    }
+  });
+  $('#eUnit').addEventListener('change', e => {
+    const inp = $('#eKg'), v = num(inp.value), nu = e.target.value;
+    if (v > 0 && nu !== e.target.dataset.prev) inp.value = kgs(nu === 'lb' ? Math.round(v / LB * 2) / 2 : Math.round(v * LB * 4) / 4);
+    e.target.dataset.prev = nu;
   });
   $('#eCancel').onclick = () => setDlg.close();
   $('#eDel').onclick = () => {
