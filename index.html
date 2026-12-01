@@ -165,6 +165,27 @@ main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .empty { text-align: center; padding: 40px 18px; display: flex; flex-direction: column; gap: 14px; align-items: center; }
 .empty h2 { font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
 
+.datebar { display: flex; flex-direction: column; gap: 8px; }
+.db-top { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
+.db-month { position: relative; display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 550; cursor: pointer; }
+.db-month::first-letter { text-transform: uppercase; }
+.db-month svg { width: 16px; height: 16px; color: var(--muted); }
+.db-month input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; border: 0; padding: 0; pointer-events: none; }
+.db-week { display: flex; align-items: center; gap: 4px; }
+.db-week .icon-btn:disabled { opacity: .3; cursor: default; }
+.db-days { flex: 1; display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.dd { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 0 6px; border-radius: 10px; }
+.dd:hover:not(:disabled) { background: var(--line-soft); }
+.dd:disabled { opacity: .3; cursor: default; }
+.dd .dw { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.dd .dn { font-size: 15px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.dd i { width: 5px; height: 5px; border-radius: 50%; background: transparent; }
+.dd i.has { background: var(--series); }
+.dd.now .dn { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+.dd.sel { background: var(--accent); }
+.dd.sel .dw, .dd.sel .dn { color: var(--accent-text); }
+.dd.sel i.has { background: var(--accent-text); }
+
 /* ---------- Rutina ---------- */
 .dcard { display: flex; flex-direction: column; gap: 12px; }
 .dhead { display: flex; align-items: center; gap: 12px; }
@@ -422,10 +443,39 @@ label.f input {
 
   // ---------- Hoy ----------
   const todayKey = () => ymd(new Date());
-  function todayDay() {
-    const k = todayKey();
+  let selDate = todayKey(); // día elegido en el calendario de "Hoy"
+  function dayFor(k) {
     const p = state.picks.find(x => x.id === k && !x.deleted);
-    return p ? p.day : new Date().getDay();
+    return p ? p.day : parse(k).getDay();
+  }
+  const todayDay = () => dayFor(selDate);
+  function dateBar() {
+    const sel = parse(selDate), tk = todayKey(), ws = weekStart(sel);
+    const trained = new Set(liveSets().map(s => s.date));
+    const days = Array.from({ length: 7 }, (_, i) => addDays(ws, i)).map((d, i) => {
+      const k = ymd(d);
+      return `<button class="dd${k === selDate ? ' sel' : ''}${k === tk ? ' now' : ''}" data-date="${k}"${k > tk ? ' disabled' : ''} aria-label="${fmtD(d, { weekday: 'long', day: 'numeric', month: 'long' })}">
+        <span class="dw">${DAYS[i].s.charAt(0)}</span><span class="dn">${d.getDate()}</span><i class="${trained.has(k) ? 'has' : ''}"></i></button>`;
+    }).join('');
+    const nextOff = ymd(addDays(ws, 7)) > tk;
+    return `<div class="datebar">
+      <div class="db-top">
+        <label class="db-month">${(m => m.charAt(0).toUpperCase() + m.slice(1))(fmtD(sel, { month: 'long' }))} ${sel.getFullYear()}
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+          <input type="date" id="pickDate" max="${tk}" value="${selDate}" aria-label="Elegir fecha"></label>
+        ${selDate !== tk ? '<button class="link" data-date="' + tk + '">Volver a hoy</button>' : ''}
+      </div>
+      <div class="db-week">
+        <button class="icon-btn" data-wk="-1" aria-label="Semana anterior"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <div class="db-days">${days}</div>
+        <button class="icon-btn" data-wk="1" aria-label="Semana siguiente"${nextOff ? ' disabled' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+    </div>`;
+  }
+  function setDate(k) {
+    const tk = todayKey();
+    selDate = k > tk ? tk : k;
+    focusEx = null; render();
   }
   const setsFor = (date, day) => liveSets().filter(s => s.date === date && s.day === day).sort((a, b) => a.t - b.t);
 
@@ -439,8 +489,8 @@ label.f input {
   }
 
   function renderToday() {
-    const date = todayKey(), day = todayDay(), r = state.plan.days[day];
-    const dayName = dayLabel(new Date().getDay());
+    const date = selDate, day = todayDay(), r = state.plan.days[day];
+    const dayName = dayLabel(parse(date).getDay()) + (date === todayKey() ? '' : ' ' + parse(date).getDate());
     $('#title').textContent = r.ex.length ? `${dayName} · ${r.name || dayLabel(day)}` : dayName;
 
     if (!hasPlan()) {
@@ -448,7 +498,7 @@ label.f input {
       return;
     }
     // Selector de rutina: por defecto la del día de la semana; se puede elegir cualquier otra.
-    const defDay = new Date().getDay();
+    const defDay = parse(date).getDay();
     const todaySets = liveSets().filter(x => x.date === date);
     const chipFor = (n, label) => {
       const cnt = todaySets.filter(x => x.day === n).length;
@@ -460,7 +510,7 @@ label.f input {
     const picker = `<div class="chips scroll-x" role="group" aria-label="Rutina de hoy">${pickerChips}</div>`;
 
     if (!r.ex.length) {
-      main.innerHTML = `<div class="wrap">${picker}<div class="card empty"><h2>Descanso</h2><span class="muted">Elige una rutina arriba si hoy vas a entrenar.</span></div></div>`;
+      main.innerHTML = `<div class="wrap">${dateBar()}${picker}<div class="card empty"><h2>Descanso</h2><span class="muted">Elige una rutina arriba si hoy vas a entrenar.</span></div></div>`;
       return;
     }
 
@@ -511,7 +561,7 @@ label.f input {
         </div></div>`;
     }).join('');
 
-    main.innerHTML = `<div class="wrap">${picker}${top}
+    main.innerHTML = `<div class="wrap">${dateBar()}${picker}${top}
       <div class="card"><div class="exs">${rows}</div></div>
     </div>`;
     tickRest();
@@ -539,7 +589,7 @@ label.f input {
 
   function tickRest() {
     const el = $('#rest'); if (!el) return;
-    const last = setsFor(todayKey(), todayDay()).pop();
+    const last = selDate === todayKey() ? setsFor(selDate, todayDay()).pop() : null;
     if (!last) { el.textContent = ''; return; }
     const s = Math.floor((now() - last.t) / 1000);
     el.textContent = s < 1200 ? `Descanso ${Math.floor(s / 60)}:${pad(s % 60)}` : '';
@@ -549,6 +599,9 @@ label.f input {
   main.addEventListener('click', e => {
     const t = e.target;
     const go = t.closest('[data-go]'); if (go) { setView(go.dataset.go); return; }
+    const dd = t.closest('[data-date]'); if (dd && view === 'today') { setDate(dd.dataset.date); return; }
+    const wkb = t.closest('[data-wk]'); if (wkb) { setDate(ymd(addDays(parse(selDate), 7 * +wkb.dataset.wk))); return; }
+    if (t.closest('.db-month') && t.id !== 'pickDate') { const i = $('#pickDate'); try { i.showPicker(); } catch (er) { i.focus(); i.click(); } return; }
     const step = t.closest('[data-step]');
     if (step) {
       const inp = step.dataset.step === 'kg' ? $('#inKg') : $('#inReps');
@@ -561,7 +614,7 @@ label.f input {
     const ed = t.closest('[data-edit]'); if (ed) { e.stopPropagation(); openSet(ed.dataset.edit); return; }
     const pick = t.closest('[data-pick]');
     if (pick) {
-      const k = todayKey(), d = +pick.dataset.pick;
+      const k = selDate, d = +pick.dataset.pick;
       const ex = state.picks.find(x => x.id === k);
       if (ex) { ex.day = d; ex.u = now(); delete ex.deleted; } else state.picks.push({ id: k, day: d, u: now() });
       focusEx = null; commit(); return;
@@ -569,6 +622,7 @@ label.f input {
     const f = t.closest('[data-focus]'); if (f) { focusEx = f.dataset.focus; render(); main.scrollTo({ top: 0, behavior: 'smooth' }); return; }
     const sel = t.closest('[data-stat]'); if (sel) { statSel = sel.dataset.stat; render(); if (sel.closest('.exlist')) main.scrollTo({ top: 0 }); return; }
   });
+  main.addEventListener('change', e => { if (e.target.id === 'pickDate' && e.target.value) setDate(e.target.value); });
   main.addEventListener('keydown', e => {
     if (e.key === 'Enter' && (e.target.id === 'inKg' || e.target.id === 'inReps')) { e.preventDefault(); $('#doneSet')?.click(); }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-focus]')) { e.preventDefault(); e.target.click(); }
@@ -579,8 +633,8 @@ label.f input {
     if (!(reps > 0)) { $('#inReps').focus(); return; }
     const day = todayDay(), ex = state.plan.days[day].ex.find(x => x.id === exId);
     if (!ex) return;
-    state.sets.push({ id: uid(), date: todayKey(), day, exId, name: ex.name || 'Ejercicio', rname: state.plan.days[day].name || dayLabel(day), kg: kg > 0 ? kg : 0, reps, t: now(), u: now() });
-    const done = setsFor(todayKey(), day).filter(s => s.exId === exId).length;
+    state.sets.push({ id: uid(), date: selDate, day, exId, name: ex.name || 'Ejercicio', rname: state.plan.days[day].name || dayLabel(day), kg: kg > 0 ? kg : 0, reps, t: now(), u: now() });
+    const done = setsFor(selDate, day).filter(s => s.exId === exId).length;
     if (done >= ex.sets) focusEx = null;
     commit();
   }
@@ -1030,7 +1084,7 @@ label.f input {
 
   // Cambio de día con la app abierta
   let lastDay = todayKey();
-  setInterval(() => { if (todayKey() !== lastDay) { lastDay = todayKey(); focusEx = null; render(); } }, 30000);
+  setInterval(() => { if (todayKey() !== lastDay) { if (selDate === lastDay) selDate = todayKey(); lastDay = todayKey(); focusEx = null; render(); } }, 30000);
 
   render();
   Sync.run();
