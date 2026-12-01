@@ -141,6 +141,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .useg button { height: 20px; padding: 0 8px; border-radius: 5px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
 .useg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 #eUnit { height: 24px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); font-size: 12.5px; padding: 0 4px; text-transform: none; }
+.stepper .prev { font-size: 12px; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; opacity: .85; }
 .btn.big { height: 52px; font-size: 16px; border-radius: 12px; }
 .rest { text-align: center; font-size: 13.5px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 18px; }
 .exs { display: flex; flex-direction: column; }
@@ -546,6 +547,9 @@ label.f input {
       const idx = mine.length; // índice de la serie que toca
       const prev = lastSession(cur.name, date);
       const ref = prev ? (prev[idx] || prev[prev.length - 1]) : null;
+      const same = prev && prev[idx]; // la misma serie en la sesión pasada
+      const prevKg = same && same.kg > 0 ? `${kgs(inUnit(same, same.unit || 'kg'))} ${same.unit === 'lb' ? 'lb' : 'kg'}` : (same ? 'sin peso' : '');
+      const prevReps = same ? `${same.reps} reps` : '';
       // Peso: la última serie de hoy; si es la primera, el peso más alto de la sesión anterior.
       const heaviest = prev ? prev.reduce((a, b) => b.kg > a.kg ? b : a, prev[0]) : null;
       const kg = mine.length ? inUnit(mine[mine.length - 1], unit) : heaviest ? inUnit(heaviest, unit) : '';
@@ -560,8 +564,8 @@ label.f input {
         ${range || lastTxt ? `<div class="meta num-t">${[range, lastTxt].filter(Boolean).join(' · ')}</div>` : ''}
         ${up ? '<div class="hint">↑ Llegaste al tope del rango: sube peso</div>' : ''}
         <div class="inputs">
-          <div class="stepper"><div class="unit-row"><span class="lbl">Peso</span><div class="useg" role="group" aria-label="Unidad"><button type="button" data-unit="kg" aria-pressed="${unit === 'kg'}">kg</button><button type="button" data-unit="lb" aria-pressed="${unit === 'lb'}">lb</button></div></div><div><button type="button" data-step="kg" data-d="-1" aria-label="Menos peso">−</button><input id="inKg" inputmode="decimal" autocomplete="off" placeholder="0" value="${kg === '' ? '' : kgs(kg)}"><button type="button" data-step="kg" data-d="1" aria-label="Más peso">+</button></div></div>
-          <div class="stepper"><span class="lbl">Reps</span><div><button type="button" data-step="reps" data-d="-1" aria-label="Menos reps">−</button><input id="inReps" inputmode="numeric" autocomplete="off" placeholder="0" value="${reps}"><button type="button" data-step="reps" data-d="1" aria-label="Más reps">+</button></div></div>
+          <div class="stepper"><div class="unit-row"><span class="lbl">Peso</span><div class="useg" role="group" aria-label="Unidad"><button type="button" data-unit="kg" aria-pressed="${unit === 'kg'}">kg</button><button type="button" data-unit="lb" aria-pressed="${unit === 'lb'}">lb</button></div></div><div><button type="button" data-step="kg" data-d="-1" aria-label="Menos peso">−</button><input id="inKg" inputmode="decimal" autocomplete="off" placeholder="0" value="${kg === '' ? '' : kgs(kg)}"><button type="button" data-step="kg" data-d="1" aria-label="Más peso">+</button></div>${same ? `<span class="prev">Pasada: ${prevKg}</span>` : ''}</div>
+          <div class="stepper"><span class="lbl">Reps</span><div><button type="button" data-step="reps" data-d="-1" aria-label="Menos reps">−</button><input id="inReps" inputmode="numeric" autocomplete="off" placeholder="0" value="${reps}"><button type="button" data-step="reps" data-d="1" aria-label="Más reps">+</button></div>${same ? `<span class="prev">Pasada: ${prevReps}</span>` : ''}</div>
         </div>
         <button class="btn primary big" id="doneSet" data-ex="${cur.id}">Serie terminada</button>
         <div class="rest" id="rest"></div>
