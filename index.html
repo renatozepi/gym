@@ -159,6 +159,11 @@ main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .exr .nm { font-weight: 550; }
 .exr.active .nm { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
 .exr .sub { font-size: 13px; color: var(--muted); }
+.exr .mv { display: flex; flex-direction: column; flex: none; margin: -6px -6px -6px 0; }
+.exr .mv .icon-btn { width: 30px; height: 26px; }
+.exr .mv .icon-btn svg { width: 15px; height: 15px; }
+.exr .mv .icon-btn:disabled { opacity: .25; cursor: default; }
+.reord { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); padding: 10px 4px 0; border-top: 1px solid var(--line-soft); margin-top: 4px; }
 .logs { display: flex; flex-wrap: wrap; gap: 6px; }
 .logs button {
   font-size: 12.5px; padding: 3px 8px; border-radius: 6px; background: var(--line-soft); border: 1px solid var(--line);
@@ -236,6 +241,15 @@ main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .chart .ln { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart .pt { fill: var(--series); stroke: var(--surface); stroke-width: 2; }
 .chart .bar { fill: var(--series); }
+.chart .bar.late { fill: var(--now); }
+.chart .bar.early { fill: var(--good); }
+.poslegend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); padding: 2px 0 4px; }
+.poslegend span { display: inline-flex; align-items: center; gap: 6px; }
+.poslegend i { width: 10px; height: 10px; border-radius: 3px; }
+.poslegend i.early, table.hist .early { color: var(--good); }
+.poslegend i.early { background: var(--good); }
+.poslegend i.late { background: var(--now); }
+table.hist .late { color: var(--now); }
 .chart .cross { stroke: var(--muted); stroke-width: 1; opacity: 0; }
 .chart .hit { fill: transparent; }
 .chart g.col:hover .cross, .chart g.col.on .cross { opacity: .6; }
@@ -428,6 +442,7 @@ label.f input {
     s.plan = p;
     s.sets = Array.isArray(s.sets) ? s.sets.filter(x => x && x.id) : [];
     s.picks = Array.isArray(s.picks) ? s.picks.filter(x => x && x.id) : [];
+    s.orders = Array.isArray(s.orders) ? s.orders.filter(x => x && x.id) : [];
     return s;
   }
   let state = normalize({});
@@ -498,6 +513,39 @@ label.f input {
     selDate = k > tk ? tk : k;
     focusEx = null; render();
   }
+  // Orden de ejercicios de una sesión: el de la rutina, salvo que ese día se haya cambiado.
+  const orderKey = (date, day) => date + '|' + day;
+  function sessionEx(date, day) {
+    const plan = state.plan.days[day].ex;
+    const o = state.orders.find(x => x.id === orderKey(date, day) && !x.deleted);
+    if (!o) return plan;
+    const byId = new Map(plan.map(e => [e.id, e]));
+    const out = o.order.map(id => byId.get(id)).filter(Boolean);
+    plan.forEach(e => { if (!out.includes(e)) out.push(e); });
+    return out;
+  }
+  function setOrder(date, day, ids) {
+    const id = orderKey(date, day), same = ids.join() === state.plan.days[day].ex.map(e => e.id).join();
+    let o = state.orders.find(x => x.id === id);
+    if (!o) { o = { id }; state.orders.push(o); }
+    Object.keys(o).forEach(k => { if (k !== 'id') delete o[k]; });
+    if (same) o.deleted = true; else o.order = ids;
+    o.u = now();
+  }
+  // Posición real de un ejercicio en una sesión frente a su posición normal en la rutina.
+  function position(date, day, exId) {
+    const plan = state.plan.days[day] ? state.plan.days[day].ex.map(e => e.id) : [];
+    const first = new Map();
+    liveSets().forEach(x => {
+      if (x.date !== date || x.day !== day || !plan.includes(x.exId)) return;
+      if (!first.has(x.exId) || x.t < first.get(x.exId)) first.set(x.exId, x.t);
+    });
+    if (!first.has(exId)) return null;
+    const done = [...first.keys()];
+    const actual = done.slice().sort((a, b) => first.get(a) - first.get(b)).indexOf(exId) + 1;
+    const normal = done.slice().sort((a, b) => plan.indexOf(a) - plan.indexOf(b)).indexOf(exId) + 1;
+    return { actual, normal, delta: actual - normal };
+  }
   const setsFor = (date, day) => liveSets().filter(s => s.date === date && s.day === day).sort((a, b) => a.t - b.t);
 
   // Última sesión anterior a hoy para ese ejercicio (por nombre).
@@ -538,8 +586,9 @@ label.f input {
     const logged = setsFor(date, day);
     const byEx = id => logged.filter(s => s.exId === id);
     const isDone = ex => byEx(ex.id).length >= ex.sets;
-    let cur = focusEx ? r.ex.find(e => e.id === focusEx) : null;
-    if (!cur) cur = r.ex.find(e => !isDone(e));
+    const exs = sessionEx(date, day), reordered = exs.some((e, i) => e !== r.ex[i]);
+    let cur = focusEx ? exs.find(e => e.id === focusEx) : null;
+    if (!cur) cur = exs.find(e => !isDone(e));
 
     let top = '';
     if (cur) {
@@ -574,7 +623,7 @@ label.f input {
       top = summaryCard(logged, date);
     }
 
-    const rows = r.ex.map(ex => {
+    const rows = exs.map((ex, i) => {
       const mine = byEx(ex.id);
       const d = isDone(ex), active = cur && cur.id === ex.id;
       const range = ex.min && ex.max && ex.min !== ex.max ? `${ex.min}–${ex.max}` : (ex.max || ex.min || '');
@@ -583,11 +632,16 @@ label.f input {
         <div class="body"><span class="nm">${esc(ex.name || 'Ejercicio')}</span>
           <span class="sub">${ex.sets} × ${range}${mine.length ? ` · ${mine.length}/${ex.sets}` : ''}</span>
           ${mine.length ? `<div class="logs">${mine.map(s => `<button data-edit="${s.id}">${setTxt(s, ' × ')}</button>`).join('')}</div>` : ''}
+        </div>
+        <div class="mv">
+          <button class="icon-btn" data-mvx="-1" data-ex="${ex.id}" aria-label="Subir"${i === 0 ? ' disabled' : ''}>${IC.up}</button>
+          <button class="icon-btn" data-mvx="1" data-ex="${ex.id}" aria-label="Bajar"${i === exs.length - 1 ? ' disabled' : ''}>${IC.down}</button>
         </div></div>`;
     }).join('');
 
     main.innerHTML = `<div class="wrap">${dateBar()}${picker}${top}
-      <div class="card"><div class="exs">${rows}</div></div>
+      <div class="card"><div class="exs">${rows}</div>
+        ${reordered ? '<div class="reord"><span>Orden cambiado solo para este día</span><button class="link" data-resetorder>Restablecer</button></div>' : ''}</div>
     </div>`;
     tickRest();
   }
@@ -656,6 +710,15 @@ label.f input {
       if (ex) { ex.day = d; ex.u = now(); delete ex.deleted; } else state.picks.push({ id: k, day: d, u: now() });
       focusEx = null; commit(); return;
     }
+    const mvx = t.closest('[data-mvx]');
+    if (mvx) {
+      e.stopPropagation();
+      const day = todayDay(), ids = sessionEx(selDate, day).map(x => x.id);
+      const i = ids.indexOf(mvx.dataset.ex), j = i + +mvx.dataset.mvx;
+      if (i >= 0 && j >= 0 && j < ids.length) { [ids[i], ids[j]] = [ids[j], ids[i]]; setOrder(selDate, day, ids); focusEx = null; commit(); }
+      return;
+    }
+    if (t.closest('[data-resetorder]')) { setOrder(selDate, todayDay(), state.plan.days[todayDay()].ex.map(x => x.id)); focusEx = null; commit(); return; }
     const f = t.closest('[data-focus]'); if (f) { focusEx = f.dataset.focus; render(); main.scrollTo({ top: 0, behavior: 'smooth' }); return; }
     const sel = t.closest('[data-stat]'); if (sel) { statSel = sel.dataset.stat; render(); if (sel.closest('.exlist')) main.scrollTo({ top: 0 }); return; }
   });
@@ -870,6 +933,18 @@ label.f input {
     const sets = liveSets().filter(s => norm(s.name) === n.key);
     if (!sets.length) return `<div class="card empty"><span class="muted">Aún no hay series de ${esc(n.name)}.</span></div>`;
     const weeks = weekly(sets, 16), has = weeks.filter(w => w.has);
+    // Posición en cada sesión: rojo si se hizo más tarde de lo normal, verde si antes.
+    const posBy = new Map();
+    sets.forEach(x => { const k = x.date + '|' + x.day; if (!posBy.has(k)) posBy.set(k, position(x.date, x.day, x.exId)); });
+    const ord = k => `${k}º`;
+    const weekPos = w => {
+      if (!w.has) return {};
+      const ps = [...posBy].filter(([k]) => wk(k.split('|')[0]) === w.w).map(([, p]) => p).filter(Boolean);
+      if (!ps.length) return {};
+      const d = ps.reduce((a, p) => a + p.delta, 0), last = ps[ps.length - 1];
+      return d > 0 ? { c: 'late', note: `<br>Hecho ${ord(last.actual)} (normal ${ord(last.normal)})` }
+        : d < 0 ? { c: 'early', note: `<br>Hecho ${ord(last.actual)} (normal ${ord(last.normal)})` } : {};
+    };
     const bodyweight = sets.every(s => !s.kg);
     const best = sets.reduce((b, s) => e1rm(s.kg, s.reps) > e1rm(b.kg, b.reps) || (bodyweight && s.reps > b.reps) ? s : b, sets[0]);
     const maxKg = Math.max(...sets.map(s => s.kg));
@@ -895,17 +970,17 @@ label.f input {
       </div>`;
     const charts = bodyweight
       ? chartCard('Reps máximas por semana', '', 'line', weeks.map(w => ({ x: w.w, y: w.has ? w.maxReps : null, tip: `<b>${w.maxReps} reps</b>` })), v => n0.format(v), true)
-        + chartCard('Reps totales por semana', '', 'bar', weeks.map(w => ({ x: w.w, y: w.has ? w.reps : null, tip: `<b>${w.reps} reps</b> · ${w.n} series` })), v => n0.format(v), true)
+        + chartCard('Reps totales por semana', '', 'bar', weeks.map(w => ({ x: w.w, y: w.has ? w.reps : null, tip: `<b>${w.reps} reps</b> · ${w.n} series${weekPos(w).note || ''}`, c: weekPos(w).c })), v => n0.format(v), true, true)
       : chartCard('Peso máximo por semana', 'Kg de la serie más pesada', 'line',
           weeks.map(w => ({ x: w.w, y: w.has ? w.top : null, tip: `<b>${kgs(w.top)} kg</b>` })), v => kgs(v))
         + chartCard('Fuerza estimada (peso + reps)', 'Sube si levantas más peso o haces más reps con el mismo peso', 'line',
           weeks.map(w => ({ x: w.w, y: w.has ? w.best : null, tip: w.has ? `<b>${kgs(w.bestSet.kg)} kg × ${w.bestSet.reps}</b> → ${kgs(w.best)} kg` : '' })), v => kgs(v))
         + chartCard('Volumen por semana', 'Peso × reps', 'bar',
-          weeks.map(w => ({ x: w.w, y: w.has ? w.vol : null, tip: `<b>${n0.format(w.vol || 0)} kg</b> · ${w.n || 0} series` })), v => n0.format(v));
+          weeks.map(w => ({ x: w.w, y: w.has ? w.vol : null, tip: `<b>${n0.format(w.vol || 0)} kg</b> · ${w.n || 0} series${weekPos(w).note || ''}`, c: weekPos(w).c })), v => n0.format(v), false, true);
     const byDate = new Map();
     sets.slice().sort((a, b) => a.t - b.t).forEach(s => { if (!byDate.has(s.date)) byDate.set(s.date, []); byDate.get(s.date).push(s); });
     const hist = [...byDate].sort((a, b) => a[0] < b[0] ? 1 : -1).slice(0, 12).map(([d, ss]) =>
-      `<tr><td>${fmtD(parse(d), { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '')}<br><span class="rt">${esc(routineOf(ss[0]))}</span></td><td>${ss.map(s => setTxt(s)).join('&nbsp;· ')}</td></tr>`).join('');
+      `<tr><td>${fmtD(parse(d), { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '')}<br><span class="rt">${esc(routineOf(ss[0]))}${(p => p && p.delta ? ` · <span class="${p.delta > 0 ? 'late' : 'early'}">${ord(p.actual)} (normal ${ord(p.normal)})</span>` : '')(posBy.get(d + '|' + ss[0].day))}</span></td><td>${ss.map(s => setTxt(s)).join('&nbsp;· ')}</td></tr>`).join('');
     return `${tiles}${charts}<div class="card"><table class="hist"><thead><tr><th>Fecha</th><th>Series (kg × reps)</th></tr></thead><tbody>${hist}</tbody></table></div>`;
   }
 
@@ -918,9 +993,10 @@ label.f input {
 
   // Los gráficos se dibujan después de insertar el HTML, con el ancho real.
   const chartData = [];
-  function chartCard(title, sub, type, pts, fmtV, int = false) {
+  function chartCard(title, sub, type, pts, fmtV, int = false, posLegend = false) {
     const i = chartData.push({ type, pts, fmtV, int }) - 1;
-    return `<div class="card chart-card"><h3>${title}</h3>${sub ? `<span class="muted" style="font-size:13px">${sub}</span>` : ''}<div class="chart" data-chart="${i}"></div></div>`;
+    const legend = posLegend && pts.some(p => p.c) ? `<div class="poslegend"><span><i class="early"></i>Hecho antes de lo normal</span><span><i class="late"></i>Hecho después de lo normal</span></div>` : '';
+    return `<div class="card chart-card"><h3>${title}</h3>${sub ? `<span class="muted" style="font-size:13px">${sub}</span>` : ''}<div class="chart" data-chart="${i}"></div>${legend}</div>`;
   }
   function niceTicks(lo, hi, count, int) {
     if (lo === hi) { lo = lo - 1; hi = hi + 1; }
@@ -956,7 +1032,7 @@ label.f input {
           if (c.type === 'bar') {
             const bw = Math.min(28, cw * 0.62), y = Y(p.y), h = Math.max(2, Y(lo) - y), r = Math.min(4, bw / 2, h);
             const x0 = X(i) - bw / 2, x1 = X(i) + bw / 2, yb = Y(lo);
-            mark = `<path class="bar" d="M${x0},${yb}V${y + r}Q${x0},${y} ${x0 + r},${y}H${x1 - r}Q${x1},${y} ${x1},${y + r}V${yb}Z"/>`;
+            mark = `<path class="bar${p.c ? ' ' + p.c : ''}" d="M${x0},${yb}V${y + r}Q${x0},${y} ${x0 + r},${y}H${x1 - r}Q${x1},${y} ${x1},${y + r}V${yb}Z"/>`;
           } else mark = `<circle class="pt" cx="${X(i)}" cy="${Y(p.y)}" r="4.5"/>`;
         }
         svg += `<g class="col" data-i="${i}"><line class="cross" x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${H - pb}"/>${mark}<rect class="hit" x="${X(i) - cw / 2}" y="0" width="${cw}" height="${H - pb}"/></g>`;
@@ -1000,6 +1076,7 @@ label.f input {
     plan: (a.plan.u || 0) > (b.plan.u || 0) || ((a.plan.u || 0) === (b.plan.u || 0) && stable(a.plan) >= stable(b.plan)) ? a.plan : b.plan,
     sets: mergeList(a.sets, b.sets),
     picks: mergeList(a.picks, b.picks),
+    orders: mergeList(a.orders, b.orders),
   });
 
   const syncDlg = $('#syncDlg');
