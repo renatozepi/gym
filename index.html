@@ -144,7 +144,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 #eUnit { height: 24px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); font-size: 12.5px; padding: 0 4px; text-transform: none; }
 .stepper .prev { font-size: 12px; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; opacity: .85; }
 .btn.big { height: 52px; font-size: 16px; border-radius: 12px; }
-.rest { text-align: center; font-size: 13.5px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 18px; }
+.rest { text-align: center; font-size: 17px; font-weight: 550; letter-spacing: .02em; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 18px; }
 .exs { display: flex; flex-direction: column; }
 .exr {
   display: flex; align-items: center; gap: 12px; padding: 12px 4px; text-align: left; width: 100%;
@@ -641,6 +641,7 @@ label.f input {
       </section>`;
     } else {
       top = summaryCard(logged, date);
+      restStart = null; // rutina terminada: el contador desaparece
     }
 
     const rows = exs.map((ex, i) => {
@@ -683,12 +684,13 @@ label.f input {
     </section>`;
   }
 
+  // Contador de descanso: arranca y se reinicia con "Serie terminada". Solo en memoria, no se guarda.
+  let restStart = null;
   function tickRest() {
     const el = $('#rest'); if (!el) return;
-    const last = selDate === todayKey() ? setsFor(selDate, todayDay()).pop() : null;
-    if (!last) { el.textContent = ''; return; }
-    const s = Math.floor((now() - last.t) / 1000);
-    el.textContent = s >= 0 && s < 1200 ? `Descanso ${Math.floor(s / 60)}:${pad(s % 60)}` : '';
+    if (!restStart) { el.textContent = ''; return; }
+    const s = Math.max(0, Math.floor((Date.now() - restStart) / 1000)), h = Math.floor(s / 3600);
+    el.textContent = h ? `${h}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
   }
   setInterval(tickRest, 1000);
 
@@ -788,6 +790,7 @@ label.f input {
   main.addEventListener('contextmenu', e => { if (e.target.closest('.exr')) e.preventDefault(); });
 
   function logSet(exId) {
+    restStart = Date.now();
     const raw = num($('#inKg').value), reps = Math.round(num($('#inReps').value));
     if (!(reps > 0)) { $('#inReps').focus(); return; }
     const kg = raw > 0 ? toKg(raw, unit) : 0;
