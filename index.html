@@ -388,6 +388,21 @@ label.f input {
   const POLL_MS = 20000;
 
   const $ = s => document.querySelector(s);
+  // Vibración: Android usa navigator.vibrate; en iPhone (iOS 18+) Safari da un toque háptico
+  // al activar un interruptor <input switch>, así que se activa uno oculto.
+  const hapticLabel = (() => {
+    const l = document.createElement('label'), i = document.createElement('input');
+    i.type = 'checkbox'; i.setAttribute('switch', ''); i.tabIndex = -1;
+    l.setAttribute('aria-hidden', 'true'); l.style.display = 'none';
+    l.appendChild(i); document.body.appendChild(l); return l;
+  })();
+  function haptic(kind = 'light') {
+    try {
+      if (navigator.vibrate) { navigator.vibrate(kind === 'success' ? [14, 70, 14] : kind === 'medium' ? 18 : 8); return; }
+      hapticLabel.click();
+      if (kind === 'success') setTimeout(() => hapticLabel.click(), 110);
+    } catch (e) {}
+  }
   const pad = n => String(n).padStart(2, '0');
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -735,7 +750,7 @@ label.f input {
       drag = { row, rows, rects: rows.map(r => r.getBoundingClientRect()), idx: rows.indexOf(row), sy, to: rows.indexOf(row) };
       row.classList.add('dragging');
       rows.forEach(r => { if (r !== row) r.classList.add('shift'); });
-      try { navigator.vibrate && navigator.vibrate(12); } catch (er) {}
+      haptic('medium');
       lp = null;
     }, 380) };
   });
@@ -760,6 +775,7 @@ label.f input {
     const { idx, to } = drag;
     drag.rows.forEach(r => { r.style.transform = ''; r.classList.remove('dragging', 'shift'); });
     drag = null; suppressUntil = Date.now() + 400;
+    haptic(to !== idx ? 'medium' : 'light');
     if (to !== idx) {
       const day = todayDay(), ids = sessionEx(selDate, day).map(x => x.id);
       const [m] = ids.splice(idx, 1); ids.splice(to, 0, m);
@@ -1254,6 +1270,13 @@ label.f input {
   // Cambio de día con la app abierta
   let lastDay = todayKey();
   setInterval(() => { if (todayKey() !== lastDay) { if (selDate === lastDay) selDate = todayKey(); lastDay = todayKey(); focusEx = null; render(); } }, 30000);
+
+  document.addEventListener('click', e => {
+    const c = e.target.closest('button, [role=button], .db-month, select');
+    if (!c || c.disabled || hapticLabel.contains(e.target)) return;
+    haptic(c.id === 'doneSet' ? 'success' : c.matches('[data-pick], [data-view], #eDel, [data-rm]') ? 'medium' : 'light');
+  }, true);
+  document.addEventListener('change', e => { if (e.target.matches('#pickDate, #eUnit')) haptic(); }, true);
 
   render();
   Sync.run();
