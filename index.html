@@ -198,12 +198,13 @@ input, textarea, select { -webkit-user-select: text; user-select: text; }
 .dd:disabled { opacity: .3; cursor: default; }
 .dd .dw { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .dd .dn { font-size: 15px; font-weight: 550; font-variant-numeric: tabular-nums; }
-.dd i { width: 5px; height: 5px; border-radius: 50%; background: transparent; }
-.dd i.has { background: var(--series); }
+.dd i.mk { width: 11px; height: 11px; display: grid; place-items: center; }
+.dd i.mk svg { width: 11px; height: 11px; }
+.dd i.ok { color: var(--good); }
+.dd i.miss { color: var(--now); }
 .dd.now .dn { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
 .dd.sel { background: var(--accent); }
 .dd.sel .dw, .dd.sel .dn { color: var(--accent-text); }
-.dd.sel i.has { background: var(--accent-text); }
 
 /* ---------- Rutina ---------- */
 .dcard { display: flex; flex-direction: column; gap: 12px; }
@@ -508,11 +509,21 @@ label.f input {
   const todayDay = () => dayFor(selDate);
   function dateBar() {
     const sel = parse(selDate), tk = todayKey(), ws = weekStart(sel);
-    const trained = new Set(liveSets().map(s => s.date));
+    // Días con rutina asignada: check verde si se completó, x roja si no (hoy solo cuando ya está completo).
+    const status = k => {
+      if (k > tk) return '';
+      const day = dayFor(k), r = state.plan.days[day];
+      if (!r || !r.ex.length) return '';
+      const done = setsFor(k, day);
+      const complete = r.ex.every(ex => done.filter(x => x.exId === ex.id).length >= ex.sets);
+      return complete ? 'ok' : k < tk ? 'miss' : '';
+    };
+    const MARK = { ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+      miss: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>' };
     const days = Array.from({ length: 7 }, (_, i) => addDays(ws, i)).map((d, i) => {
       const k = ymd(d);
       return `<button class="dd${k === selDate ? ' sel' : ''}${k === tk ? ' now' : ''}" data-date="${k}"${k > tk ? ' disabled' : ''} aria-label="${fmtD(d, { weekday: 'long', day: 'numeric', month: 'long' })}">
-        <span class="dw">${DAYS[i].s.charAt(0)}</span><span class="dn">${d.getDate()}</span><i class="${trained.has(k) ? 'has' : ''}"></i></button>`;
+        <span class="dw">${DAYS[i].s.charAt(0)}</span><span class="dn">${d.getDate()}</span>${(st => `<i class="mk ${st}" aria-label="${st === 'ok' ? 'Completado' : st === 'miss' ? 'No completado' : ''}">${MARK[st] || ''}</i>`)(status(k))}</button>`;
     }).join('');
     const nextOff = ymd(addDays(ws, 7)) > tk;
     return `<div class="datebar">
