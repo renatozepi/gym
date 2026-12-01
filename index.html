@@ -202,6 +202,7 @@ input, textarea, select { -webkit-user-select: text; user-select: text; }
 .dd i.mk svg { width: 11px; height: 11px; }
 .dd i.ok { color: var(--good); }
 .dd i.miss { color: var(--now); }
+.dd i.moved::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--series); }
 .dd.now .dn { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
 .dd.sel { background: var(--accent); }
 .dd.sel .dw, .dd.sel .dn { color: var(--accent-text); }
@@ -516,14 +517,23 @@ label.f input {
       if (!r || !r.ex.length) return '';
       const done = setsFor(k, day);
       const complete = r.ex.every(ex => done.filter(x => x.exId === ex.id).length >= ex.sets);
-      return complete ? 'ok' : k < tk ? 'miss' : '';
+      if (complete) return 'ok';
+      // No se registró nada, pero esa misma rutina se hizo otro día de la semana: punto azul.
+      if (!done.length) {
+        const ws = weekStart(parse(k));
+        for (let i = 0; i < 7; i++) {
+          const o = ymd(addDays(ws, i));
+          if (o !== k && o <= tk && dayFor(o) === day && setsFor(o, day).length) return 'moved';
+        }
+      }
+      return k < tk ? 'miss' : '';
     };
     const MARK = { ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
       miss: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>' };
     const days = Array.from({ length: 7 }, (_, i) => addDays(ws, i)).map((d, i) => {
       const k = ymd(d);
       return `<button class="dd${k === selDate ? ' sel' : ''}${k === tk ? ' now' : ''}" data-date="${k}"${k > tk ? ' disabled' : ''} aria-label="${fmtD(d, { weekday: 'long', day: 'numeric', month: 'long' })}">
-        <span class="dw">${DAYS[i].s.charAt(0)}</span><span class="dn">${d.getDate()}</span>${(st => `<i class="mk ${st}" aria-label="${st === 'ok' ? 'Completado' : st === 'miss' ? 'No completado' : ''}">${MARK[st] || ''}</i>`)(status(k))}</button>`;
+        <span class="dw">${DAYS[i].s.charAt(0)}</span><span class="dn">${d.getDate()}</span>${(st => `<i class="mk ${st}" aria-label="${st === 'ok' ? 'Completado' : st === 'miss' ? 'No completado' : st === 'moved' ? 'Hecho otro día' : ''}">${MARK[st] || ''}</i>`)(status(k))}</button>`;
     }).join('');
     const nextOff = ymd(addDays(ws, 7)) > tk;
     return `<div class="datebar">
