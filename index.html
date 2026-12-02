@@ -662,7 +662,7 @@ label.f input {
       </section>`;
     } else {
       top = summaryCard(logged, date);
-      restStart = null; // rutina terminada: el contador desaparece
+      if (restStart) setRest(null); // rutina terminada: el contador desaparece
     }
 
     const rows = exs.map((ex, i) => {
@@ -705,8 +705,12 @@ label.f input {
     </section>`;
   }
 
-  // Contador de descanso: arranca y se reinicia con "Serie terminada". Solo en memoria, no se guarda.
+  // Contador de descanso: arranca y se reinicia con "Serie terminada". Se guarda solo en este
+  // dispositivo (para que sobreviva a recargar la página); no se sincroniza ni entra en las estadísticas.
+  const REST_KEY = 'gym-rest';
   let restStart = null;
+  try { restStart = +localStorage.getItem(REST_KEY) || null; } catch (e) {}
+  const setRest = v => { restStart = v; try { v ? localStorage.setItem(REST_KEY, String(v)) : localStorage.removeItem(REST_KEY); } catch (e) {} };
   function tickRest() {
     const el = $('#rest'); if (!el) return;
     if (!restStart) { el.textContent = ''; return; }
@@ -811,7 +815,7 @@ label.f input {
   main.addEventListener('contextmenu', e => { if (e.target.closest('.exr')) e.preventDefault(); });
 
   function logSet(exId) {
-    restStart = Date.now();
+    setRest(Date.now());
     const raw = num($('#inKg').value), reps = Math.round(num($('#inReps').value));
     if (!(reps > 0)) { $('#inReps').focus(); return; }
     const kg = raw > 0 ? toKg(raw, unit) : 0;
